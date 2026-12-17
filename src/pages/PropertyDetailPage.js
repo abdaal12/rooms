@@ -1,52 +1,64 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { getProperty } from '../api';
-import LocationPopup from '../components/LocationPopup';
 import ReportModal from '../components/ReportModal';
 import './PropertyDetailPage.css';
 
+// Contact numbers come from your env variables (client/.env and Vercel)
+const PHONE    = (process.env.REACT_APP_ADMIN_PHONE || '').replace(/[^\d+]/g, '');
+const WHATSAPP = (process.env.REACT_APP_ADMIN_WHATSAPP || '').replace(/\D/g, '');
+
 export default function PropertyDetailPage() {
-  const { id }       = useParams();
-  const navigate     = useNavigate();
-  const location     = useLocation();
+  const { id }     = useParams();
+  const navigate   = useNavigate();
+  const location   = useLocation();
+  const stripRef   = useRef(null);
 
   const [property,   setProperty]   = useState(null);
   const [loading,    setLoading]    = useState(true);
   const [activeImg,  setActiveImg]  = useState(0);
-  const [showPopup,  setShowPopup]  = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [error,      setError]      = useState(false);
 
- useEffect(() => {
-  window.scrollTo(0, 0);
+  // ── Load the property ──
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    setActiveImg(0);
+    setError(false);
 
-  // Check if property data was passed via router state (hardcoded property)
-  if (location.state && location.state.property) {
-    setProperty(location.state.property);
-    setLoading(false);
-    return;
-  }
-
-  // id is 'preview' but no state — something went wrong
-  if (id === 'preview') {
-    setError(true);
-    setLoading(false);
-    return;
-  }
-
-  // Normal DB property — fetch by id
-  setLoading(true);
-  getProperty(id)
-    .then(({ data }) => {
-      setProperty(data);
+    // Hardcoded featured property passed through the router
+    if (location.state && location.state.property) {
+      setProperty(location.state.property);
       setLoading(false);
-    })
-    .catch(() => {
+      return;
+    }
+
+    // "preview" with no data means something went wrong
+    if (id === 'preview') {
       setError(true);
       setLoading(false);
-    });
+      return;
+    }
 
-}, [id, location.state]);
+    setLoading(true);
+    getProperty(id)
+      .then(({ data }) => {
+        setProperty(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
+  }, [id, location.state]);
+
+  // Keeps the bottom of the page clear of the fixed contact bar on phones
+  const hasProperty = Boolean(property);
+  useEffect(() => {
+    if (!hasProperty) return;
+    document.body.classList.add('has-contact-bar');
+    return () => document.body.classList.remove('has-contact-bar');
+  }, [hasProperty]);
 
   if (loading) {
     return <div className="spinner" style={{ marginTop: '5rem' }} />;
@@ -68,6 +80,48 @@ export default function PropertyDetailPage() {
   const images    = Array.isArray(property.images)    ? property.images    : [];
   const amenities = Array.isArray(property.amenities) ? property.amenities : [];
 
+  // ── Gallery: swipe on phones, arrows and thumbnails on desktop ──
+  const goTo = (i) => {
+    const el = stripRef.current;
+    if (!el) return;
+    el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
+  };
+
+  const handleScroll = () => {
+    const el = stripRef.current;
+    if (!el || !el.clientWidth) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (i !== activeImg) setActiveImg(i);
+  };
+
+  // ── Contact buttons ──
+  const callDisabled = !property.isAvailable || !PHONE;
+  const waDisabled   = !property.isAvailable || !WHATSAPP;
+
+  const waText =
+    `Hi! I'm interested in "${property.title}" in ${property.area}, ${property.city}.` +
+    (property.isHardcoded ? '' : `\n${window.location.href}`);
+  const waLink = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(waText)}`;
+
+  // ── Property details rows ──
+  const listed =
+    property.isHardcoded || !property.createdAt
+      ? 'Featured listing'
+      : new Date(property.createdAt).toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+
+  const specs = [
+    ['Address',      property.address],
+    ['Area',         [property.area, property.city].filter(Boolean).join(', ')],
+    ['Room type',    property.roomType],
+    ['Availability', property.isAvailable ? 'Available now' : 'Not available'],
+    ['Listed by',    property.ownerName || 'Nivas24 Team'],
+    ['Listed on',    listed],
+  ].filter(([, value]) => value);
+
   return (
     <div className="pdp-page">
       <div className="container">
@@ -83,43 +137,61 @@ export default function PropertyDetailPage() {
 
         <div className="pdp-layout">
 
-          {/* LEFT */}
+          {/* ══════════ LEFT COLUMN ══════════ */}
           <div className="pdp-left">
 
-            {/* Gallery */}
+            {/* 1. Photos */}
             <div className="pdp-gallery">
-              <div className="pdp-main-img">
+              <div className="pdp-media">
                 {images.length > 0 ? (
-                  <img
-                    src={images[activeImg]}
-                    alt={`${property.title} - photo ${activeImg + 1}`}
-                    onError={(e) => { e.target.style.display = 'none'; }}
-                  />
+                  <div className="pdp-strip" ref={stripRef} onScroll={handleScroll}>
+                    {images.map((img, i) => (
+                      <div className="pdp-slide" key={i}>
+                        <img
+                          src={img}
+                          alt={`${property.title} - photo ${i + 1}`}
+                          loading={i === 0 ? 'eager' : 'lazy'}
+                          onError={(e) => { e.target.style.display = 'none'; }}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="pdp-no-image">
                     <span>🏠</span>
                     <p>No photos available</p>
                   </div>
                 )}
-                {images.length > 1 && (
-                  <div className="pdp-img-counter">
-                    {activeImg + 1} / {images.length}
-                  </div>
-                )}
+
                 {images.length > 1 && (
                   <>
+                    <div className="pdp-img-counter">
+                      {activeImg + 1} / {images.length}
+                    </div>
+
                     <button
                       className="pdp-arrow pdp-arrow-left"
-                      onClick={() =>
-                        setActiveImg((p) => p === 0 ? images.length - 1 : p - 1)
-                      }
-                    >‹</button>
+                      onClick={() => goTo(activeImg === 0 ? images.length - 1 : activeImg - 1)}
+                      aria-label="Previous photo"
+                    >
+                      ‹
+                    </button>
                     <button
                       className="pdp-arrow pdp-arrow-right"
-                      onClick={() =>
-                        setActiveImg((p) => p === images.length - 1 ? 0 : p + 1)
-                      }
-                    >›</button>
+                      onClick={() => goTo(activeImg === images.length - 1 ? 0 : activeImg + 1)}
+                      aria-label="Next photo"
+                    >
+                      ›
+                    </button>
+
+                    <div className="pdp-dots">
+                      {images.map((_, i) => (
+                        <span
+                          key={i}
+                          className={'pdp-dot' + (i === activeImg ? ' active' : '')}
+                        />
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
@@ -130,32 +202,29 @@ export default function PropertyDetailPage() {
                     <button
                       key={i}
                       className={'pdp-thumb' + (i === activeImg ? ' active' : '')}
-                      onClick={() => setActiveImg(i)}
+                      onClick={() => goTo(i)}
+                      aria-label={`Show photo ${i + 1}`}
                     >
-                      <img
-                        src={img}
-                        alt={`Thumbnail ${i + 1}`}
-                        onError={(e) => { e.target.style.display = 'none'; }}
-                      />
+                      <img src={img} alt="" />
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Description */}
+            {/* 3. Description */}
             {property.description && (
-              <div className="pdp-section card">
+              <div className="pdp-section pdp-description card">
                 <h3 className="pdp-section-title">About this property</h3>
-                <p className="pdp-description">{property.description}</p>
+                <p className="pdp-description-text">{property.description}</p>
               </div>
             )}
 
-            {/* Amenities */}
+            {/* 5. Amenities */}
             {amenities.length > 0 && (
-              <div className="pdp-section card">
+              <div className="pdp-section pdp-amenities card">
                 <h3 className="pdp-section-title">Amenities</h3>
-                <div className="pdp-amenities">
+                <div className="pdp-amenities-grid">
                   {amenities.map((a, i) => (
                     <div key={i} className="pdp-amenity-item">
                       <span className="pdp-amenity-check">✓</span>
@@ -166,123 +235,97 @@ export default function PropertyDetailPage() {
               </div>
             )}
 
-            {/* Safety Tips */}
-            <div className="pdp-section card pdp-safety">
+            {/* 6. Safety tips */}
+            <div className="pdp-section pdp-safety card">
               <h3 className="pdp-section-title">🛡️ Safety Tips</h3>
               <ul className="pdp-safety-list">
                 <li>Always visit the property in person before making any payment</li>
                 <li>Verify ownership documents before signing any agreement</li>
                 <li>Never transfer money without a written rental agreement</li>
-                <li>If anything seems suspicious, report the listing using the button below</li>
+                <li>If anything seems suspicious, report the listing using the button on this page</li>
               </ul>
             </div>
 
           </div>
 
-          {/* RIGHT */}
+          {/* ══════════ RIGHT COLUMN ══════════ */}
           <div className="pdp-right">
-            <div className="pdp-info-card card">
 
-              <div className="pdp-info-top">
-                <div className="pdp-info-badges">
-                  <span className="badge badge-teal">{property.roomType}</span>
-                  <span className={'badge ' + (property.isAvailable ? 'badge-green' : 'badge-red')}>
-                    {property.isAvailable ? '✅ Available' : '🔴 Not Available'}
-                  </span>
-                  {property.isHardcoded && (
-                    <span className="badge badge-sand">⭐ Featured</span>
-                  )}
-                </div>
-                <h1 className="pdp-title">{property.title}</h1>
-              </div>
-
-              <div className="pdp-price-wrap">
-                <span className="pdp-price-label">Monthly Rent</span>
-                <div className="pdp-price">
-                  Rs. {(property.priceMin || 0).toLocaleString()}
-                  {property.priceMax && property.priceMax !== property.priceMin
-                    ? ` – Rs. ${property.priceMax.toLocaleString()}`
-                    : ''}
-                </div>
-                <span className="pdp-price-unit">per month</span>
-              </div>
-
-              <div className="pdp-divider" />
-
-              <div className="pdp-details">
-                <div className="pdp-detail-row">
-                  <span className="pdp-detail-icon">📍</span>
-                  <div>
-                    <div className="pdp-detail-label">Address</div>
-                    <div className="pdp-detail-value">{property.address}</div>
-                  </div>
-                </div>
-                <div className="pdp-detail-row">
-                  <span className="pdp-detail-icon">🏙️</span>
-                  <div>
-                    <div className="pdp-detail-label">Area</div>
-                    <div className="pdp-detail-value">{property.area}, {property.city}</div>
-                  </div>
-                </div>
-                <div className="pdp-detail-row">
-                  <span className="pdp-detail-icon">🛏️</span>
-                  <div>
-                    <div className="pdp-detail-label">Room Type</div>
-                    <div className="pdp-detail-value">{property.roomType}</div>
-                  </div>
-                </div>
-                {amenities.length > 0 && (
-                  <div className="pdp-detail-row">
-                    <span className="pdp-detail-icon">✅</span>
-                    <div>
-                      <div className="pdp-detail-label">Amenities</div>
-                      <div className="pdp-detail-value">{amenities.join(', ')}</div>
-                    </div>
-                  </div>
+            {/* 2. Title + price */}
+            <div className="pdp-summary card">
+              <div className="pdp-badges">
+                <span className="badge badge-teal">{property.roomType}</span>
+                <span className={'badge ' + (property.isAvailable ? 'badge-green' : 'badge-red')}>
+                  {property.isAvailable ? '✅ Available' : '🔴 Not Available'}
+                </span>
+                {property.isHardcoded && (
+                  <span className="badge badge-sand">⭐ Featured</span>
                 )}
               </div>
 
-              <div className="pdp-divider" />
-
-              <div className="pdp-owner">
-                <div className="pdp-owner-avatar">
-                  {property.ownerName
-                    ? property.ownerName.charAt(0).toUpperCase()
-                    : 'N'}
-                </div>
-                <div>
-                  <div className="pdp-owner-name">
-                    {property.ownerName || 'Nivas24 Team'}
-                  </div>
-                  <div className="pdp-owner-label">Property Owner</div>
-                </div>
+              <h1 className="pdp-title">{property.title}</h1>
+              <div className="pdp-loc">
+                📍 {[property.area, property.city].filter(Boolean).join(', ')}
               </div>
 
-              <button
-                className="btn btn-primary btn-full pdp-cta"
-                onClick={() => setShowPopup(true)}
-                disabled={!property.isAvailable}
-              >
-                📍 View Location & Contact
-              </button>
+              <div className="pdp-price-row">
+                <span className="pdp-price">
+                  Rs. {(property.priceMin || 0).toLocaleString()}
+                  {property.priceMax && property.priceMax !== property.priceMin
+                    ? ` – ${property.priceMax.toLocaleString()}`
+                    : ''}
+                </span>
+                <span className="pdp-price-unit">/ month</span>
+              </div>
+            </div>
 
-              {!property.isAvailable && (
+            {/* 4. Property details */}
+            <div className="pdp-section pdp-details card">
+              <h3 className="pdp-section-title">Property details</h3>
+              <div className="pdp-specs">
+                {specs.map(([label, value]) => (
+                  <div className="pdp-spec" key={label}>
+                    <span className="pdp-spec-label">{label}</span>
+                    <span className="pdp-spec-value">{value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Contact: a card on desktop, a fixed bottom bar on phones */}
+            <div className="pdp-contact-card card">
+              <div className="pdp-contact">
+                <a
+                  className={'pdp-contact-btn pdp-call' + (callDisabled ? ' disabled' : '')}
+                  href={callDisabled ? undefined : `tel:${PHONE}`}
+                  aria-disabled={callDisabled}
+                >
+                  📞 Call Now
+                </a>
+                <a
+                  className={'pdp-contact-btn pdp-wa' + (waDisabled ? ' disabled' : '')}
+                  href={waDisabled ? undefined : waLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={waDisabled}
+                >
+                  💬 WhatsApp
+                </a>
+              </div>
+
+              {property.isAvailable ? (
+                <p className="pdp-contact-note">
+                  Call or message us and we'll connect you with the owner.
+                </p>
+              ) : (
                 <p className="pdp-unavailable-note">
                   This property is currently not available.
                 </p>
               )}
+            </div>
 
-              <div className="pdp-divider" />
-
-              <div className="pdp-listed-date">
-                {property.isHardcoded
-                  ? 'Featured listing'
-                  : `Listed on ${new Date(property.createdAt).toLocaleDateString('en-IN', {
-                      day: 'numeric', month: 'long', year: 'numeric',
-                    })}`}
-              </div>
-
-              {/* Report button — hide for hardcoded */}
+            {/* 7. Report + trust strip */}
+            <div className="pdp-foot">
               {!property.isHardcoded && (
                 <button
                   className="report-listing-btn"
@@ -292,20 +335,19 @@ export default function PropertyDetailPage() {
                 </button>
               )}
 
-            </div>
-
-            <div className="pdp-guarantee card">
-              <div className="pdp-guarantee-item">
-                <span>🔒</span>
-                <span>Your data is safe with us</span>
-              </div>
-              <div className="pdp-guarantee-item">
-                <span>📞</span>
-                <span>Direct owner contact</span>
-              </div>
-              <div className="pdp-guarantee-item">
-                <span>🚩</span>
-                <span>Report suspicious listings</span>
+              <div className="pdp-guarantee card">
+                <div className="pdp-guarantee-item">
+                  <span>🔒</span>
+                  <span>Your data is safe with us</span>
+                </div>
+                <div className="pdp-guarantee-item">
+                  <span>📞</span>
+                  <span>Quick, direct contact</span>
+                </div>
+                <div className="pdp-guarantee-item">
+                  <span>🚩</span>
+                  <span>Report suspicious listings</span>
+                </div>
               </div>
             </div>
 
@@ -313,20 +355,12 @@ export default function PropertyDetailPage() {
         </div>
       </div>
 
-      {showPopup && (
-        <LocationPopup
-          property={property}
-          onClose={() => setShowPopup(false)}
-        />
-      )}
-
       {showReport && !property.isHardcoded && (
         <ReportModal
           property={property}
           onClose={() => setShowReport(false)}
         />
       )}
-
     </div>
   );
 }
