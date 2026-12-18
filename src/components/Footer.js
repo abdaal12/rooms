@@ -18,11 +18,8 @@ export default function Footer() {
             </div>
             <p>
               A trusted property listing platform connecting tenants
-              with verified rooms across every sector, phase, and locality.
+              with verified rooms across the Cities and areas
             </p>
-            <div className="footer-badge">
-              🔒 Safe &nbsp;·&nbsp; 🏡 Verified &nbsp;·&nbsp; 📞 Direct Contact
-            </div>
           </div>
 
           {/* Browse */}

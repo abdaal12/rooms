@@ -4,9 +4,25 @@ import { getProperty } from '../api';
 import ReportModal from '../components/ReportModal';
 import './PropertyDetailPage.css';
 
+
 // Contact numbers come from your env variables (client/.env and Vercel)
-const PHONE    = (process.env.REACT_APP_ADMIN_PHONE || '').replace(/[^\d+]/g, '');
-const WHATSAPP = (process.env.REACT_APP_ADMIN_WHATSAPP || '').replace(/\D/g, '');
+// Optional backup numbers, used only if a property has no number of its own
+const FALLBACK_PHONE    = process.env.REACT_APP_ADMIN_PHONE || '';
+const FALLBACK_WHATSAPP = process.env.REACT_APP_ADMIN_WHATSAPP || '';
+
+// Owners often type numbers without a country code (e.g. 98765 43210).
+// WhatsApp needs the country code, so this adds India's +91 when it's missing.
+const DEFAULT_COUNTRY_CODE = '91';
+
+// Turns whatever the owner typed into full international digits, e.g. "919876543210"
+const fullNumber = (value) => {
+  let d = String(value || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('00')) d = d.slice(2);                           // 0091 98765...
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);    // 098765 43210
+  if (d.length === 10) d = DEFAULT_COUNTRY_CODE + d;                // 98765 43210
+  return d.length >= 11 ? d : '';
+};
 
 export default function PropertyDetailPage() {
   const { id }     = useParams();
@@ -95,13 +111,23 @@ export default function PropertyDetailPage() {
   };
 
   // ── Contact buttons ──
-  const callDisabled = !property.isAvailable || !PHONE;
-  const waDisabled   = !property.isAvailable || !WHATSAPP;
+  // ── Contact buttons: each property uses its own owner's numbers ──
+  const callNumber =
+    fullNumber(property.ownerPhone) || fullNumber(FALLBACK_PHONE);
+  const waNumber =
+    fullNumber(property.ownerWhatsapp) ||
+    fullNumber(property.ownerPhone) ||
+    fullNumber(FALLBACK_WHATSAPP);
+
+  const PHONE = callNumber ? `+${callNumber}` : ''; // used by the Call button below
+
+  const callDisabled = !property.isAvailable || !callNumber;
+  const waDisabled   = !property.isAvailable || !waNumber;
 
   const waText =
     `Hi! I'm interested in "${property.title}" in ${property.area}, ${property.city}.` +
     (property.isHardcoded ? '' : `\n${window.location.href}`);
-  const waLink = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(waText)}`;
+  const waLink = `https://wa.me/${waNumber}?text=${encodeURIComponent(waText)}`;
 
   // ── Property details rows ──
   const listed =
@@ -315,7 +341,7 @@ export default function PropertyDetailPage() {
 
               {property.isAvailable ? (
                 <p className="pdp-contact-note">
-                  Call or message us and we'll connect you with the owner.
+                  Call or message the owner.
                 </p>
               ) : (
                 <p className="pdp-unavailable-note">
@@ -336,18 +362,6 @@ export default function PropertyDetailPage() {
               )}
 
               <div className="pdp-guarantee card">
-                <div className="pdp-guarantee-item">
-                  <span>🔒</span>
-                  <span>Your data is safe with us</span>
-                </div>
-                <div className="pdp-guarantee-item">
-                  <span>📞</span>
-                  <span>Quick, direct contact</span>
-                </div>
-                <div className="pdp-guarantee-item">
-                  <span>🚩</span>
-                  <span>Report suspicious listings</span>
-                </div>
               </div>
             </div>
 
